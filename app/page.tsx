@@ -85,7 +85,8 @@ export default function Home() {
     });
   }
   const [autoRunFor, setAutoRunFor] = useState<string | null>(null);
-  const { state, running, runError, loadError, run, refresh, patchOutline } = useProjectRun(projectId);
+  const { state, running, runError, loadError, run, stop, refresh, patchOutline } = useProjectRun(projectId);
+  const [deleting, setDeleting] = useState(false);
   // ✓/✗ marks are a local draft until "Save selection"; kept per project so a reload doesn't lose them.
   const [marksState, setMarksState] = useState<{ projectId: string | null; marks: Marks }>({ projectId: null, marks: {} });
   const [savingSelection, setSavingSelection] = useState(false);
@@ -187,6 +188,31 @@ export default function Home() {
   const project = state?.project;
   const error = runError || project?.error || loadError;
 
+  async function deleteWebsite() {
+    if (!projectId || !state) return;
+    const { domain } = state.project;
+    const saved = state.outlines.filter((o) => o.status === "approved").length;
+    const ok = window.confirm(
+      `Delete ${domain} and all ${state.outlines.length} of its outlines${saved ? ` (including ${saved} saved)` : ""}?\n\n` +
+        "This also removes the agent log. It can't be undone, and the outlines disappear for everyone using this link.",
+    );
+    if (!ok) return;
+    setDeleting(true);
+    stop(); // don't keep calling steps for a project that's about to disappear
+    try {
+      await api(`/api/projects/${projectId}`, undefined, "DELETE");
+      storeMarks(projectId, {});
+      setProjectId(null);
+      rememberProject(null);
+      setFormError(null);
+      void loadRecent();
+    } catch (e) {
+      setFormError((e as Error).message);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   async function regenerate() {
     if (!projectId) return;
     if (!window.confirm("Rewrite all outlines that aren't approved? Approved outlines are kept.")) return;
@@ -242,11 +268,21 @@ export default function Home() {
               <AgentLogInline state={state} running={running} />
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <PhaseProgress status={project.status} running={running} />
-                {!running && project.status !== "ready" && project.status !== "error" && (
-                  <button onClick={() => void run()} className="rounded-lg bg-accent px-3.5 py-2 text-sm font-medium text-paper hover:opacity-90">
-                    {project.status === "new" ? "Start" : "Resume"}
+                <div className="flex items-center gap-2">
+                  {!running && project.status !== "ready" && project.status !== "error" && (
+                    <button onClick={() => void run()} className="rounded-lg bg-accent px-3.5 py-2 text-sm font-medium text-paper hover:opacity-90">
+                      {project.status === "new" ? "Start" : "Resume"}
+                    </button>
+                  )}
+                  <button
+                    onClick={deleteWebsite}
+                    disabled={deleting}
+                    title="Delete this website and all its outlines"
+                    className="rounded-lg border border-danger/40 px-3 py-2 text-sm font-medium text-danger hover:bg-danger/10 disabled:opacity-50"
+                  >
+                    {deleting ? "Deleting…" : "Delete website"}
                   </button>
-                )}
+                </div>
               </div>
 
               {error && !running && (

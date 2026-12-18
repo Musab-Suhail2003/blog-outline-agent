@@ -69,6 +69,7 @@ The log says when a fallback model wrote something.
 | `POST /api/projects/:id/plan` | Choose 3 categories × 3 titles. |
 | `POST /api/projects/:id/outline` `{articleIndex}` | Write one outline (idempotent). |
 | `POST /api/projects/:id/review` | Score all outlines, then rewrite one weak outline per call. |
+| `DELETE /api/projects/:id` | Delete a website: its outlines (saved ones too), version history and log. Rate-limited per IP. |
 | `POST /api/projects/:id/regenerate` | Keep approved outlines and rewrite the rest. |
 | `POST /api/projects/:id/selection` `{approve[], reject[]}` | Commit ✓/✕ marks: approve the ticked outlines and delete the rejected ones. Approved outlines are never deleted. |
 | `POST /api/outlines/:id/approve` `{approved?}` | Approve one outline, or undo back to pending. |
@@ -81,7 +82,7 @@ Every step checks what's already in the DB, so calling it twice doesn't duplicat
 - **SSRF guard** (`lib/fetchPage.ts`): http/https only, default ports, no credentials in URLs. **Every socket's DNS lookup is checked**, and private, loopback, link-local and metadata IPs are refused at connect time, which stops DNS-rebinding tricks. Requests stay on the same site, including across redirects (max 3), with a 10 s timeout and a 2 MB cap.
 - **JS-heavy pages** (little text after parsing) are read with Gemini's URL context tool. If that fails, the log says so and the agent relies on the other pages and research.
 - **AI output**: every call asks for JSON with a schema, validates it with zod, and retries once with the validation errors. 429/5xx errors and timeouts are retried with backoff and model fallback, and a friendly message is shown when the free quota runs out.
-- **Rate limits** (DB-backed, per IP): 5 new websites per hour and 30 rewrites per hour (configurable).
+- **Rate limits** (DB-backed, per IP): 5 new websites, 30 rewrites and 10 deletions per hour (configurable). The saved list is shared and has no login, so deletion asks for confirmation and is rate-limited.
 - **Database**: all access is server-side with the service role key. RLS is enabled with no policies, so the browser never gets DB access.
 
 ## Setup
