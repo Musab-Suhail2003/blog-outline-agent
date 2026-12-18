@@ -107,3 +107,6 @@ alter table agent_logs enable row level security;
 alter table rate_events enable row level security;
 
 revoke execute on function add_project_usage(uuid, int, int, int, int) from public, anon, authenticated;
+
+-- Make the Supabase API pick up the new tables immediately.
+notify pgrst, 'reload schema';
