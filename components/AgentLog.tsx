@@ -15,6 +15,10 @@ const PHASE_TAG: Record<string, string> = {
   error: "Error",
 };
 
+/** Width of the desktop log panel when open / collapsed (also used to pad the main content). */
+export const LOG_PANEL_OPEN = "360px";
+export const LOG_PANEL_CLOSED = "52px";
+
 export function PhaseProgress({ status, running }: { status: string; running: boolean }) {
   const current = phaseIndex(status);
   return (
@@ -51,52 +55,109 @@ export function Spinner({ small }: { small?: boolean }) {
   );
 }
 
-export function AgentLog({ state, running }: { state: State; running: boolean }) {
-  const [open, setOpen] = useState(true);
-  const listRef = useRef<HTMLOListElement>(null);
-  const logs = state.logs;
-  const ready = state.project.status === "ready";
+/** Desktop: a panel fixed to the right edge of the screen that collapses to a slim rail. */
+export function AgentLogSidebar({ state, running, open, onToggle }: { state: State; running: boolean; open: boolean; onToggle: () => void }) {
+  const steps = state.logs.length;
+  const hasError = state.logs.at(-1)?.phase === "error";
 
-  useEffect(() => {
-    const el = listRef.current;
-    if (el && open) el.scrollTop = el.scrollHeight;
-  }, [logs.length, open]);
-
-  const { cost } = state;
-  const tokens = cost.inputTokens + cost.outputTokens;
+  if (!open) {
+    return (
+      <aside
+        className="fixed inset-y-0 right-0 z-30 hidden border-l border-line bg-card lg:block"
+        style={{ width: LOG_PANEL_CLOSED }}
+        aria-label="Agent log (collapsed)"
+      >
+        <button
+          onClick={onToggle}
+          className="flex h-full w-full flex-col items-center gap-3 pt-6 text-muted hover:bg-line/30 hover:text-ink"
+          aria-expanded={false}
+          title="Show agent log"
+        >
+          <span aria-hidden className="text-lg leading-none">‹</span>
+          {running ? <Spinner small /> : <span className={`h-2 w-2 rounded-full ${hasError ? "bg-danger" : state.project.status === "ready" ? "bg-ok" : "bg-line"}`} />}
+          <span className="rounded-full bg-line/70 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-ink">{steps}</span>
+          <span className="text-xs font-semibold uppercase tracking-widest [writing-mode:vertical-rl]">Agent log</span>
+        </button>
+      </aside>
+    );
+  }
 
   return (
-    <section className="rounded-xl border border-line bg-card shadow-sm">
-      <button
-        onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
-        aria-expanded={open}
-      >
+    <aside
+      className="fixed inset-y-0 right-0 z-30 hidden flex-col border-l border-line bg-card lg:flex"
+      style={{ width: LOG_PANEL_OPEN }}
+      aria-label="Agent log"
+    >
+      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
         <span className="flex items-center gap-2 font-semibold text-ink">
           Agent log
           {running && <Spinner small />}
-          <span className="text-sm font-normal text-muted">{logs.length} steps</span>
+          <span className="text-sm font-normal text-muted">{steps} steps</span>
         </span>
-        <span className="text-sm text-muted">{open ? "Hide" : "Show"}</span>
+        <button onClick={onToggle} className="rounded-md px-2 py-1 text-sm text-muted hover:bg-line/40 hover:text-ink" aria-expanded title="Collapse">
+          Hide ›
+        </button>
+      </div>
+      <LogList logs={state.logs} className="min-h-0 flex-1" />
+      <LogFooter state={state} running={running} />
+    </aside>
+  );
+}
+
+/** Mobile / tablet: inline and collapsed by default, showing the latest step. */
+export function AgentLogInline({ state, running }: { state: State; running: boolean }) {
+  const [open, setOpen] = useState(false);
+  const last = state.logs.at(-1);
+  return (
+    <section className="rounded-xl border border-line bg-card shadow-sm lg:hidden">
+      <button onClick={() => setOpen((o) => !o)} className="flex w-full items-start justify-between gap-3 px-4 py-3 text-left" aria-expanded={open}>
+        <span className="min-w-0">
+          <span className="flex items-center gap-2 font-semibold text-ink">
+            Agent log
+            {running && <Spinner small />}
+            <span className="text-sm font-normal text-muted">{state.logs.length} steps</span>
+          </span>
+          {!open && last && <span className={`mt-0.5 block truncate text-sm ${last.phase === "error" ? "text-danger" : "text-muted"}`}>{last.message}</span>}
+        </span>
+        <span className="shrink-0 text-sm text-muted">{open ? "Hide" : "Show"}</span>
       </button>
       {open && (
         <>
-          <ol ref={listRef} className="max-h-[28rem] space-y-2 overflow-y-auto border-t border-line px-4 py-3 text-sm lg:max-h-[calc(100vh-16rem)]">
-            {logs.length === 0 && <li className="text-muted">Waiting for the agent to start…</li>}
-            {logs.map((l, i) => (
-              <LogLine key={l.id} n={i + 1} log={l} />
-            ))}
-          </ol>
-          <footer className="border-t border-line px-4 py-2.5 text-xs text-muted">
-            {ready ? "Done · " : running ? "Running · " : ""}
-            {cost.aiCalls} AI calls · ~{tokens.toLocaleString()} tokens · est. cost {formatUsd(cost.estRunCostUsd)}
-            <span className="block opacity-80">
-              Paid-tier estimate; free tier is $0.{cost.reviseCount > 0 && ` Rewrites so far: ${cost.reviseCount} (${formatUsd(cost.estReviseCostUsd)}).`}
-            </span>
-          </footer>
+          <LogList logs={state.logs} className="max-h-[24rem] border-t border-line" />
+          <LogFooter state={state} running={running} />
         </>
       )}
     </section>
+  );
+}
+
+function LogList({ logs, className = "" }: { logs: LogT[]; className?: string }) {
+  const ref = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [logs.length]);
+  return (
+    <ol ref={ref} className={`space-y-2.5 overflow-y-auto px-4 py-3 text-[13px] ${className}`}>
+      {logs.length === 0 && <li className="text-muted">Waiting for the agent to start…</li>}
+      {logs.map((l, i) => (
+        <LogLine key={l.id} n={i + 1} log={l} />
+      ))}
+    </ol>
+  );
+}
+
+function LogFooter({ state, running }: { state: State; running: boolean }) {
+  const { cost } = state;
+  const tokens = cost.inputTokens + cost.outputTokens;
+  return (
+    <footer className="border-t border-line px-4 py-2.5 text-xs text-muted">
+      {state.project.status === "ready" ? "Done · " : running ? "Running · " : ""}
+      {cost.aiCalls} AI calls · ~{tokens.toLocaleString()} tokens · est. cost {formatUsd(cost.estRunCostUsd)}
+      <span className="block opacity-80">
+        Paid-tier estimate; free tier is $0.{cost.reviseCount > 0 && ` Rewrites so far: ${cost.reviseCount} (${formatUsd(cost.estReviseCostUsd)}).`}
+      </span>
+    </footer>
   );
 }
 

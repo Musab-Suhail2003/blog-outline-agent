@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/components/api";
-import { AgentLog, PhaseProgress, Spinner } from "@/components/AgentLog";
+import { AgentLogInline, AgentLogSidebar, LOG_PANEL_CLOSED, LOG_PANEL_OPEN, PhaseProgress, Spinner } from "@/components/AgentLog";
 import { BusinessCard } from "@/components/BusinessCard";
 import { OutlineCard, type Mark } from "@/components/OutlineCard";
 import { RecentList, UrlForm } from "@/components/UrlForm";
@@ -10,6 +10,7 @@ import { useProjectRun } from "@/components/useProjectRun";
 import type { OutlineRowT, Recent } from "@/components/types";
 
 const LS_KEY = "boa:lastProject";
+const LOG_OPEN_KEY = "boa:logOpen";
 const selKey = (projectId: string) => `boa:selection:${projectId}`;
 
 type Marks = Record<string, Mark>;
@@ -61,6 +62,28 @@ export default function Home() {
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [tab, setTab] = useState<"all" | "saved">("all");
+  const [logOpen, setLogOpen] = useState(true);
+
+  useEffect(() => {
+    try {
+      // Restore the viewer's last choice for the log panel (browser-only, so after mount).
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (localStorage.getItem(LOG_OPEN_KEY) === "0") setLogOpen(false);
+    } catch {
+      /* storage unavailable: keep the default */
+    }
+  }, []);
+
+  function toggleLog() {
+    setLogOpen((open) => {
+      try {
+        localStorage.setItem(LOG_OPEN_KEY, open ? "0" : "1");
+      } catch {
+        /* ignore */
+      }
+      return !open;
+    });
+  }
   const [autoRunFor, setAutoRunFor] = useState<string | null>(null);
   const { state, running, runError, loadError, run, refresh, patchOutline } = useProjectRun(projectId);
   // ✓/✗ marks are a local draft until "Save selection"; kept per project so a reload doesn't lose them.
@@ -176,139 +199,143 @@ export default function Home() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">Blog Outline Agent</h1>
-        <p className="mt-1 max-w-2xl text-muted">
-          Paste a business website. An AI agent reads the site, researches competitors, plans 3 blog categories with 3 articles each, writes and
-          self-reviews an outline for every article. Approve the ones you like, or tell it what to change.
-        </p>
-      </header>
+    <div
+      className="lg:pr-[var(--log-w)] lg:transition-[padding] lg:duration-200"
+      style={state ? ({ "--log-w": logOpen ? LOG_PANEL_OPEN : LOG_PANEL_CLOSED } as React.CSSProperties) : undefined}
+    >
+      <main className="mx-auto w-full max-w-4xl px-4 pb-28 pt-8 sm:px-6 sm:pt-12">
+        <header className="mb-6">
+          <h1 className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">Blog Outline Agent</h1>
+          <p className="mt-1 max-w-2xl text-muted">
+            Paste a business website. An AI agent reads the site, researches competitors, plans 3 blog categories with 3 articles each, writes and
+            self-reviews an outline for every article. Keep (✓) or discard (✕) each one, or tell it what to change.
+          </p>
+        </header>
 
-      <UrlForm onSubmit={submitUrl} busy={creating} error={formError} />
-      {formError && (
-        <p role="alert" className="mt-2 hidden text-sm text-danger sm:block">
-          {formError}
-        </p>
-      )}
-      <RecentList items={recent} onOpen={(id) => openProject(id)} activeId={projectId} />
-
-      {projectId && !state && !loadError && (
-        <div className="mt-10 flex items-center gap-2 text-muted">
-          <Spinner /> Loading…
+        <div className="max-w-3xl">
+          <UrlForm onSubmit={submitUrl} busy={creating} error={formError} />
         </div>
-      )}
-      {projectId && loadError && !state && (
-        <div className="mt-8 rounded-lg bg-danger/10 px-4 py-3 text-sm text-danger">
-          {loadError}{" "}
-          <button className="underline" onClick={() => openProject(projectId, false)}>
-            Try again
-          </button>
-        </div>
-      )}
+        {formError && (
+          <p role="alert" className="mt-2 hidden text-sm text-danger sm:block">
+            {formError}
+          </p>
+        )}
+        <RecentList items={recent} onOpen={(id) => openProject(id)} activeId={projectId} />
 
-      {state && project && (
-        <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-          <div className="order-2 min-w-0 space-y-6 lg:order-1">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <PhaseProgress status={project.status} running={running} />
-              {!running && project.status !== "ready" && (
-                <button onClick={() => void run()} className="rounded-lg bg-accent px-3.5 py-2 text-sm font-medium text-paper hover:opacity-90">
-                  {project.status === "new" ? "Start" : "Resume"}
-                </button>
-              )}
-            </div>
+        {projectId && !state && !loadError && (
+          <div className="mt-10 flex items-center gap-2 text-muted">
+            <Spinner /> Loading…
+          </div>
+        )}
+        {projectId && loadError && !state && (
+          <div className="mt-8 rounded-lg bg-danger/10 px-4 py-3 text-sm text-danger">
+            {loadError}{" "}
+            <button className="underline" onClick={() => openProject(projectId, false)}>
+              Try again
+            </button>
+          </div>
+        )}
 
-            {error && !running && (
-              <div role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
-                <strong className="font-semibold">Stopped:</strong> {error}{" "}
-                {project.status !== "ready" && (
-                  <button onClick={() => void run()} className="ml-1 font-medium underline">
-                    Retry from this step
-                  </button>
-                )}
-              </div>
-            )}
-
-            <BusinessCard project={project} />
-
-            {outlines.length > 0 && (
+        {state && project && (
+          <div className="mt-8">
+            <div className="min-w-0 space-y-6">
+              <AgentLogInline state={state} running={running} />
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="inline-flex rounded-lg border border-line bg-card p-0.5 text-sm" role="tablist">
-                  <TabButton active={tab === "all"} onClick={() => setTab("all")}>
-                    All outlines ({outlines.length})
-                  </TabButton>
-                  <TabButton active={tab === "saved"} onClick={() => setTab("saved")}>
-                    Saved outlines ({savedCount})
-                  </TabButton>
-                </div>
-                {project.status === "ready" && (outlines.length > savedCount || outlines.length < 9) && (
-                  <button onClick={regenerate} className="text-sm text-muted underline-offset-2 hover:text-ink hover:underline">
-                    Regenerate unapproved
+                <PhaseProgress status={project.status} running={running} />
+                {!running && project.status !== "ready" && (
+                  <button onClick={() => void run()} className="rounded-lg bg-accent px-3.5 py-2 text-sm font-medium text-paper hover:opacity-90">
+                    {project.status === "new" ? "Start" : "Resume"}
                   </button>
                 )}
               </div>
-            )}
 
-            {tab === "saved" && savedCount === 0 && outlines.length > 0 && (
-              <p className="rounded-lg border border-dashed border-line px-4 py-8 text-center text-muted">
-                No saved outlines yet. Approve an outline to save it; it&apos;ll still be here when you come back.
-              </p>
-            )}
-
-            {grouped.map((g) => (
-              <section key={g.name}>
-                <div className="mb-3">
-                  <h2 className="text-lg font-semibold text-ink">{g.name}</h2>
-                  {g.why && <p className="text-sm text-muted">{g.why}</p>}
-                </div>
-                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                  {g.items.map((it) =>
-                    it.row ? (
-                      <OutlineCard
-                        key={it.row.id}
-                        row={it.row}
-                        onChange={patchOutline}
-                        onLogChange={() => void refresh()}
-                        mark={marks[it.row.id] ?? null}
-                        onMark={(m) => setMark(it.row!.id, m)}
-                        canMark={project.status === "ready" && !savingSelection}
-                      />
-                    ) : (
-                      <PlaceholderCard
-                        key={`p-${it.index}`}
-                        title={it.title}
-                        writing={running && project.status === "outlining"}
-                        discarded={project.status === "ready"}
-                      />
-                    ),
+              {error && !running && (
+                <div role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+                  <strong className="font-semibold">Stopped:</strong> {error}{" "}
+                  {project.status !== "ready" && (
+                    <button onClick={() => void run()} className="ml-1 font-medium underline">
+                      Retry from this step
+                    </button>
                   )}
                 </div>
-              </section>
-            ))}
-          </div>
+              )}
 
-          {project.status === "ready" && outlines.some((o) => o.status !== "approved") && (
-            <SelectionBar
-              marks={marks}
-              saving={savingSelection}
-              error={selectionError}
-              onSave={saveSelection}
-              onClear={() => {
-                setMarksState({ projectId, marks: {} });
-                if (projectId) storeMarks(projectId, {});
-              }}
-            />
-          )}
+              <BusinessCard project={project} />
 
-          <aside className="order-1 lg:order-2">
-            <div className="lg:sticky lg:top-6">
-              <AgentLog state={state} running={running} />
+              {outlines.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="inline-flex rounded-lg border border-line bg-card p-0.5 text-sm" role="tablist">
+                    <TabButton active={tab === "all"} onClick={() => setTab("all")}>
+                      All outlines ({outlines.length})
+                    </TabButton>
+                    <TabButton active={tab === "saved"} onClick={() => setTab("saved")}>
+                      Saved outlines ({savedCount})
+                    </TabButton>
+                  </div>
+                  {project.status === "ready" && (outlines.length > savedCount || outlines.length < 9) && (
+                    <button onClick={regenerate} className="text-sm text-muted underline-offset-2 hover:text-ink hover:underline">
+                      Regenerate unapproved
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {tab === "saved" && savedCount === 0 && outlines.length > 0 && (
+                <p className="rounded-lg border border-dashed border-line px-4 py-8 text-center text-muted">
+                  No saved outlines yet. Approve an outline to save it; it&apos;ll still be here when you come back.
+                </p>
+              )}
+
+              {grouped.map((g) => (
+                <section key={g.name}>
+                  <div className="mb-3">
+                    <h2 className="text-lg font-semibold text-ink">{g.name}</h2>
+                    {g.why && <p className="text-sm text-muted">{g.why}</p>}
+                  </div>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {g.items.map((it) =>
+                      it.row ? (
+                        <OutlineCard
+                          key={it.row.id}
+                          row={it.row}
+                          onChange={patchOutline}
+                          onLogChange={() => void refresh()}
+                          mark={marks[it.row.id] ?? null}
+                          onMark={(m) => setMark(it.row!.id, m)}
+                          canMark={project.status === "ready" && !savingSelection}
+                        />
+                      ) : (
+                        <PlaceholderCard
+                          key={`p-${it.index}`}
+                          title={it.title}
+                          writing={running && project.status === "outlining"}
+                          discarded={project.status === "ready"}
+                        />
+                      ),
+                    )}
+                  </div>
+                </section>
+              ))}
             </div>
-          </aside>
-        </div>
-      )}
-    </main>
+
+            {project.status === "ready" && outlines.some((o) => o.status !== "approved") && (
+              <SelectionBar
+                marks={marks}
+                saving={savingSelection}
+                error={selectionError}
+                onSave={saveSelection}
+                onClear={() => {
+                  setMarksState({ projectId, marks: {} });
+                  if (projectId) storeMarks(projectId, {});
+                }}
+              />
+            )}
+
+            <AgentLogSidebar state={state} running={running} open={logOpen} onToggle={toggleLog} />
+          </div>
+        )}
+      </main>
+    </div>
   );
 }
 
@@ -361,7 +388,7 @@ function SelectionBar({
   const reject = Object.values(marks).filter((m) => m === "reject").length;
   const any = approve + reject > 0;
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center px-4 pb-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center px-4 pb-4 lg:right-[var(--log-w)]">
       <div className="pointer-events-auto flex w-full max-w-2xl flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-card px-4 py-3 shadow-lg">
         <p className="min-w-0 flex-1 text-sm text-ink">
           {any ? (
