@@ -47,3 +47,11 @@ describe("extractPage", () => {
     expect(hrefs.some((h) => h.includes("other.com"))).toBe(false);
   });
 });
+
+describe("link text spacing", () => {
+  it("separates nested card text instead of gluing words together", () => {
+    const html = `<html><body><main><a href="/blog/quick-start"><h3>Zapier quick-start guide</h3><p>Automate with confidence</p></a></main></body></html>`;
+    const p = extractPage(html, "https://z.com/blog", "https://z.com/");
+    expect(p.internalLinks[0].text).toBe("Zapier quick-start guide Automate with confidence");
+  });
+});

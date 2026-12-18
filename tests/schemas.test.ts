@@ -61,3 +61,16 @@ describe("extractJson", () => {
     expect(extractJson('Sure! {"a":[1,2]} hope that helps')).toEqual({ a: [1, 2] });
   });
 });
+
+describe("toGeminiSchema", () => {
+  it("removes nested length/number limits but keeps the shape", async () => {
+    const { z } = await import("zod");
+    const { toGeminiSchema } = await import("@/lib/gemini");
+    const raw = z.toJSONSchema(OutlineSchema, { target: "draft-7", io: "input", unrepresentable: "any" });
+    const slim = JSON.stringify(toGeminiSchema(raw));
+    for (const k of ["minItems", "maxItems", "minimum", "maximum", "$schema"]) expect(slim).not.toContain(`"${k}"`);
+    expect(slim).toContain('"sections"');
+    expect(slim).toContain('"subsections"');
+    expect(slim).toContain('"informational"');
+  });
+});

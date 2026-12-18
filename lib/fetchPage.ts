@@ -187,6 +187,30 @@ export async function fetchPage(url: string, siteUrl: string): Promise<FetchedPa
 }
 
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
+
+const BLOCK_TAGS = new Set(["p", "div", "span", "li", "br", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "header", "footer", "figcaption", "time", "td", "th", "dt", "dd", "img"]);
+
+type DomNode = { type: string; data?: string; name?: string; children?: DomNode[]; attribs?: Record<string, string> };
+
+/**
+ * Like cheerio's .text(), but inserts a space between child elements, so a card link like
+ * <a><h3>Title</h3><p>Subtitle</p></a> reads "Title Subtitle" instead of "TitleSubtitle".
+ */
+export function spacedText(node: DomNode): string {
+  const parts: string[] = [];
+  const walk = (n: DomNode) => {
+    if (n.type === "text") parts.push(n.data ?? "");
+    else if (n.type === "tag" || n.type === "script" || n.type === "style") {
+      if (n.name === "script" || n.name === "style") return;
+      const block = BLOCK_TAGS.has(n.name ?? "");
+      if (block) parts.push(" ");
+      n.children?.forEach(walk);
+      if (block) parts.push(" ");
+    }
+  };
+  (node.children ?? []).forEach(walk);
+  return clean(parts.join(""));
+}
 const UI_HEADING = /^(log ?in|sign ?in|sign ?up|register|search|cart|your cart|shopping cart|total:?|subtotal|select your (country|region|currency)|menu|main menu|newsletter|subscribe|join our (newsletter|mailing list)|account|my account|wishlist|filter|sort by|quick view|close|you may also like)$/i;
 
 /** Pull title, meta description, headings, readable text and internal links out of HTML. */
@@ -205,7 +229,7 @@ export function extractPage(html: string, pageUrl: string, siteUrl: string): Fet
     if (!href || !isSameSite(href, siteUrl) || isLowValuePage(href)) return;
     if (seen.has(href) || href === canonicalPageUrl(pageUrl)) return;
     seen.add(href);
-    const text = clean($(el).text() || $(el).attr("title") || $(el).attr("aria-label") || "").slice(0, 80);
+    const text = (spacedText(el as unknown as DomNode) || clean($(el).attr("title") || $(el).attr("aria-label") || "")).slice(0, 120);
     internalLinks.push({ text, href });
   });
 
@@ -216,7 +240,7 @@ export function extractPage(html: string, pageUrl: string, siteUrl: string): Fet
 
   const headings: string[] = [];
   $("h1, h2, h3").each((_, el) => {
-    const t = clean($(el).text());
+    const t = spacedText(el as unknown as DomNode);
     if (!t || t.length < 4 || t.length >= 150 || UI_HEADING.test(t)) return;
     const h = `${el.tagName.toUpperCase()}: ${t}`;
     if (!headings.includes(h)) headings.push(h);

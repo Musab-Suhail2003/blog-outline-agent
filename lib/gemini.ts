@@ -291,26 +291,57 @@ export type JsonCallOpts<T extends z.ZodType> = {
  * Ask for JSON, validate with zod, retry once with the validation error.
  * The zod schema is also sent as the response JSON schema so the model is constrained.
  */
+/**
+ * Gemini compiles the response schema into a decoding constraint, and nested array/number limits
+ * (e.g. 5–8 sections × 3–5 points × subsections) can exceed its state budget ("too many states").
+ * So the model gets the *shape* only; zod still enforces every limit after parsing.
+ */
+const CONSTRAINT_KEYS = new Set(["minItems", "maxItems", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "pattern", "format", "$schema"]);
+
+export function toGeminiSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(toGeminiSchema);
+  if (!schema || typeof schema !== "object") return schema;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(schema)) {
+    if (CONSTRAINT_KEYS.has(k)) continue;
+    // "properties" maps names → schemas; don't treat a property *named* e.g. "pattern" as a keyword.
+    out[k] = k === "properties" && v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([n, sv]) => [n, toGeminiSchema(sv)])) : toGeminiSchema(v);
+  }
+  return out;
+}
+
+const isSchemaRejection = (e: unknown) => /\(400\)/.test(String((e as Error)?.message)) && /schema|too many states|constraint/i.test(String((e as Error)?.message));
+
 export async function callJson<T extends z.ZodType>(opts: JsonCallOpts<T>): Promise<{ data: z.infer<T>; model: string }> {
-  const jsonSchema = z.toJSONSchema(opts.schema, { target: "draft-7", io: "input", unrepresentable: "any" });
-  const baseConfig: GenerateContentConfig = {
-    responseMimeType: "application/json",
-    responseJsonSchema: jsonSchema,
-  };
+  const jsonSchema = toGeminiSchema(z.toJSONSchema(opts.schema, { target: "draft-7", io: "input", unrepresentable: "any" }));
+  let useSchema = true;
   const system = [opts.system, "Respond with a single JSON value only. No markdown, no commentary."].filter(Boolean).join("\n\n");
 
   let prompt = opts.prompt;
   let lastProblem = "";
   for (let attempt = 0; attempt < 2; attempt++) {
-    const { res, model } = await generate({
-      prompt,
-      system,
-      config: baseConfig,
-      thinking: opts.thinking ?? "low",
-      tier: opts.tier,
-      usage: opts.usage,
-      deadline: opts.deadline,
-    });
+    let out: Awaited<ReturnType<typeof generate>>;
+    try {
+      out = await generate({
+        prompt: useSchema ? prompt : `${prompt}\n\nReturn JSON matching this JSON Schema:\n${JSON.stringify(jsonSchema)}`,
+        system,
+        config: useSchema ? { responseMimeType: "application/json", responseJsonSchema: jsonSchema } : { responseMimeType: "application/json" },
+        thinking: opts.thinking ?? "low",
+        tier: opts.tier,
+        usage: opts.usage,
+        deadline: opts.deadline,
+      });
+    } catch (e) {
+      // Safety net: if Gemini still rejects the schema, fall back to plain JSON mode (zod validates either way).
+      if (useSchema && isSchemaRejection(e)) {
+        console.warn("[gemini] response schema rejected; retrying in plain JSON mode");
+        useSchema = false;
+        attempt--;
+        continue;
+      }
+      throw e;
+    }
+    const { res, model } = out;
     const text = res.text ?? "";
     try {
       const parsed = extractJson(text);
