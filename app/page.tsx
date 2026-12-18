@@ -232,7 +232,7 @@ export default function Home() {
   return (
     <div
       className="lg:pr-[var(--log-w)] lg:transition-[padding] lg:duration-200"
-      style={state ? ({ "--log-w": logOpen ? LOG_PANEL_OPEN : LOG_PANEL_CLOSED } as React.CSSProperties) : undefined}
+      style={{ "--log-w": logOpen ? LOG_PANEL_OPEN : LOG_PANEL_CLOSED } as React.CSSProperties}
     >
       <main className="mx-auto w-full max-w-4xl px-4 pb-28 pt-8 sm:px-6 sm:pt-12">
         <header className="mb-6">
@@ -251,7 +251,9 @@ export default function Home() {
             {formError}
           </p>
         )}
-        <RecentList items={recent} onOpen={(id) => openProject(id)} activeId={projectId} />
+        <div className="lg:hidden">
+          <RecentList items={recent} onOpen={(id) => openProject(id)} activeId={projectId} />
+        </div>
 
         {projectId && !state && !loadError && (
           <div className="mt-10 flex items-center gap-2 text-muted">
@@ -375,21 +377,22 @@ export default function Home() {
                 }}
               />
             )}
-
-            <AgentLogSidebar
-              state={state}
-              running={running}
-              open={logOpen}
-              onToggle={toggleLog}
-              recent={recent}
-              activeId={projectId}
-              onOpen={(id) => openProject(id)}
-              sections={sections}
-              onToggleSection={toggleSection}
-            />
           </div>
         )}
       </main>
+
+      {/* Desktop side panel: always present, so History is available before a website is opened. */}
+      <AgentLogSidebar
+        state={state}
+        running={running}
+        open={logOpen}
+        onToggle={toggleLog}
+        recent={recent}
+        activeId={projectId}
+        onOpen={(id) => openProject(id)}
+        sections={sections}
+        onToggleSection={toggleSection}
+      />
     </div>
   );
 }

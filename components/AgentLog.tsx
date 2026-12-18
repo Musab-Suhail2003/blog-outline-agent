@@ -80,18 +80,18 @@ export function AgentLogSidebar({state, running, open, onToggle, recent, activeI
       <aside
         className="fixed inset-y-0 right-0 z-30 hidden border-l border-line bg-card lg:block"
         style={{ width: LOG_PANEL_CLOSED }}
-        aria-label="Agent log (collapsed)"
+        aria-label="Agent log and history (collapsed)"
       >
         <button
           onClick={onToggle}
           className="flex h-full w-full flex-col items-center gap-3 pt-6 text-muted hover:bg-line/30 hover:text-ink"
           aria-expanded={false}
-          title="Show agent log"
+          title="Show agent log & history"
         >
           <span aria-hidden className="text-lg leading-none">‹</span>
           {running ? <Spinner small /> : <span className={`h-2 w-2 rounded-full ${hasError ? "bg-danger" : state?.project.status === "ready" ? "bg-ok" : "bg-line"}`} />}
           <span className="rounded-full bg-line/70 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-ink">{steps}</span>
-          <span className="text-xs font-semibold uppercase tracking-widest [writing-mode:vertical-rl]">Agent log</span>
+          <span className="text-xs font-semibold uppercase tracking-widest [writing-mode:vertical-rl]">Agent log &amp; History</span>
         </button>
       </aside>
     );
