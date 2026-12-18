@@ -26,6 +26,8 @@ export type Profile = z.infer<typeof ProfileSchema>;
 export const ProfileDraftSchema = ProfileSchema.partial();
 
 export const ExploreDecisionSchema = z.object({
+  siteIsUsable: z.boolean().describe("false if this is a parked/for-sale domain, placeholder, error page or has no real business content"),
+  unusableReason: str.optional().describe("When siteIsUsable is false: short plain-English reason"),
   findings: str.describe("What the page just read taught us, one or two plain-English sentences"),
   action: z.enum(["read_page", "finish"]),
   url: str.optional().describe("Required when action is read_page: one URL from the candidate list"),

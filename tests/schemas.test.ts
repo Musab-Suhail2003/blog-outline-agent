@@ -37,7 +37,9 @@ describe("schemas", () => {
     expect(ProfileSchema.safeParse({ ...p, topicsToResearch: ["a", "b"] }).success).toBe(true);
   });
   it("explore decisions allow a partial profile draft", () => {
-    expect(ExploreDecisionSchema.safeParse({ findings: "f", action: "finish", reason: "r", profileDraft: { businessName: "x" } }).success).toBe(true);
+    expect(ExploreDecisionSchema.safeParse({ siteIsUsable: true, findings: "f", action: "finish", reason: "r", profileDraft: { businessName: "x" } }).success).toBe(true);
+    // The model must always say whether the site is a real business (guards against parked domains).
+    expect(ExploreDecisionSchema.safeParse({ findings: "f", action: "finish", reason: "r", profileDraft: {} }).success).toBe(false);
   });
 });
 

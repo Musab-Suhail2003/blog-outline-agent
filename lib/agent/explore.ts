@@ -7,7 +7,8 @@ import { callJson, newUsage, readUrlWithGemini } from "../gemini";
 import { discoverSitemapUrls, fetchPage, FetchError, type FetchedPage } from "../fetchPage";
 import { EXPLORE_SYSTEM, explorePrompt, finalizeProfilePrompt } from "../prompts/explore";
 import { ExploreDecisionSchema, ProfileSchema, type Profile } from "../schemas";
-import { HttpError, log, patchState, type ExploreState, type ProjectRow } from "../db";
+import { HttpError, log, patchState, updateProject, type ExploreState, type ProjectRow } from "../db";
+import { inspectHtml } from "../siteCheck";
 import { canonicalPageUrl, isLowValuePage, isSameSite } from "../url";
 
 export const MAX_READS = 6;
@@ -39,6 +40,18 @@ export function pageLabel(url: string, title?: string): string {
   const t = (title || "").split(/\s[|–—-]\s/)[0].trim();
   return t ? `"${t.slice(0, 60)}" (${path})` : path;
 }
+
+/**
+ * Stop the run for good: the site can't be analysed (parked, empty, blocked...). The project is
+ * marked "error" (hidden from Recent websites); entering the domain again starts a fresh attempt.
+ */
+async function deadEnd(project: ProjectRow, message: string, usage?: ReturnType<typeof newUsage>): Promise<never> {
+  await log(project.id, "error", message, usage ? { usage } : {});
+  await updateProject(project.id, { status: "error", error: message });
+  throw new HttpError(422, message);
+}
+
+const UNKNOWN = /^(unknown|n\/a|none|not specified|general products?)$/i;
 
 export async function exploreStep(project: ProjectRow, deadline: number): Promise<{ done: boolean }> {
   const state: ExploreState = project.state.explore ?? { pages: [], candidates: [] };
@@ -79,8 +92,7 @@ export async function exploreStep(project: ProjectRow, deadline: number): Promis
           e instanceof FetchError && e.code === "http" && (e.status === 403 || e.status === 401 || e.status === 429)
             ? `The site blocks automated visitors (${pageNote}). Try another website, or a specific page URL that is publicly accessible.`
             : `Couldn't read the website: ${pageNote}`;
-        await log(project.id, "error", friendly, { usage });
-        throw new HttpError(422, friendly);
+        return deadEnd(project, friendly, usage);
       }
     } else {
       via = "failed";
@@ -112,6 +124,18 @@ export async function exploreStep(project: ProjectRow, deadline: number): Promis
     await log(project.id, "explore", `Found ${sitemap.length} pages in the sitemap to choose from`);
   }
 
+  if (first) {
+    const parked = page ? inspectHtml(`<title>${page.title}</title>\n${page.mainText}`, project.url, project.domain) : null;
+    if (parked) return deadEnd(project, parked, usage);
+    if ((!page || page.mainText.trim().length < 40) && candidates.length === 0) {
+      return deadEnd(
+        project,
+        `Couldn't find any readable content on ${project.domain}. The homepage is empty or only redirects with JavaScript, and there are no other pages to read. It may be a parked domain or a site that needs a full browser.`,
+        usage,
+      );
+    }
+  }
+
   const readsLeft = MAX_READS - (state.pages.length + 1);
   const { data: decision, model } = await callJson({
     schema: ExploreDecisionSchema,
@@ -128,6 +152,10 @@ export async function exploreStep(project: ProjectRow, deadline: number): Promis
     deadline,
     tier: "fast",
   });
+
+  if (first && decision.siteIsUsable === false) {
+    return deadEnd(project, `Stopped: ${decision.unusableReason || `${project.domain} doesn't look like a real business website`}. Try a different website.`, usage);
+  }
 
   const reason = first ? "start at the homepage" : state.nextReason || "looked useful";
   state.pages.push({ url: canonicalPageUrl(target) ?? target, title: page?.title || "", findings: decision.findings, via });
@@ -192,6 +220,15 @@ async function finalize(project: ProjectRow, state: ExploreState, deadline: numb
     });
     profile = data;
   }
+  const knownOfferings = profile.offerings.filter((o) => !UNKNOWN.test(o.trim()));
+  if (UNKNOWN.test(profile.businessName.trim()) || /\bunknown business\b/i.test(profile.oneLiner) || knownOfferings.length === 0) {
+    return deadEnd(
+      project,
+      `Couldn't work out what ${project.domain} does from its pages, so I stopped rather than guess. The site may be empty, parked, or need a full browser. Try a different website.`,
+      usage,
+    );
+  }
+
   state.done = true;
   await patchState(project, { explore: state }, { profile, status: "researching", error: null });
   await log(

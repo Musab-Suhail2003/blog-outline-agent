@@ -242,7 +242,7 @@ export default function Home() {
               <AgentLogInline state={state} running={running} />
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <PhaseProgress status={project.status} running={running} />
-                {!running && project.status !== "ready" && (
+                {!running && project.status !== "ready" && project.status !== "error" && (
                   <button onClick={() => void run()} className="rounded-lg bg-accent px-3.5 py-2 text-sm font-medium text-paper hover:opacity-90">
                     {project.status === "new" ? "Start" : "Resume"}
                   </button>
@@ -252,10 +252,14 @@ export default function Home() {
               {error && !running && (
                 <div role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
                   <strong className="font-semibold">Stopped:</strong> {error}{" "}
-                  {project.status !== "ready" && (
-                    <button onClick={() => void run()} className="ml-1 font-medium underline">
-                      Retry from this step
-                    </button>
+                  {project.status === "error" ? (
+                    <span className="ml-1">Enter a different website above.</span>
+                  ) : (
+                    project.status !== "ready" && (
+                      <button onClick={() => void run()} className="ml-1 font-medium underline">
+                        Retry from this step
+                      </button>
+                    )
                   )}
                 </div>
               )}

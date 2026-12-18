@@ -38,6 +38,9 @@ ${candidates.length ? candidates.map((c) => `- ${c.href}${c.text ? ` — "${c.te
 READS LEFT: ${readsLeft}
 
 TASK:
+0. "siteIsUsable": set false ONLY if the site clearly isn't a real business/organisation website — e.g. a parked or for-sale domain,
+   a registrar/hosting placeholder, a default server page, an error page, or a page with no meaningful content at all.
+   Then give "unusableReason" and choose "finish". Never invent a business to fill the profile.
 1. "findings": in one or two plain-English sentences, say what the page just read taught you about the business (concrete: product names, materials, services, audience, location, prices). If it taught nothing new, say so.
 2. Update "profileDraft" with EVERYTHING known so far (keep earlier facts; fill every field as best you can):
    businessName, oneLiner, offerings (use the site's own product/service names), audience, market (location / where they sell),

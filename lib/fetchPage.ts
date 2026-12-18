@@ -31,6 +31,8 @@ export class FetchError extends Error {
     message: string,
     public code: "blocked" | "unreachable" | "timeout" | "too_large" | "http" | "not_html" | "redirect",
     public status?: number,
+    /** For a refused off-site redirect: where the site tried to send us. */
+    public target?: string,
   ) {
     super(message);
   }
@@ -161,7 +163,13 @@ export async function safeFetch(rawUrl: string, opts: { siteUrl?: string } = {})
         if (!loc) throw new FetchError(`Redirect without a location (HTTP ${res.status})`, "redirect");
         if (hop === MAX_REDIRECTS) throw new FetchError("Too many redirects", "redirect");
         // Redirects may only stay on the same site (e.g. http → https, non-www → www).
-        current = assertFetchable(new URL(loc, current).toString(), opts.siteUrl ?? current.toString());
+        const next = new URL(loc, current).toString();
+        try {
+          current = assertFetchable(next, opts.siteUrl ?? current.toString());
+        } catch (e) {
+          if (e instanceof FetchError) throw new FetchError(`The site redirects to another website (${new URL(next).hostname})`, "redirect", res.status, next);
+          throw e;
+        }
         continue;
       }
       const contentType = String(res.headers["content-type"] || "");

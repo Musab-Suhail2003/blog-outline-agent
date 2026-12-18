@@ -124,6 +124,7 @@ export async function listProjects(limit = 12) {
   const res = await db()
     .from("projects")
     .select("id, url, domain, status, businessName:profile->>businessName, updated_at")
+    .neq("status", "error")
     .order("updated_at", { ascending: false })
     .limit(limit);
   return check(res, "list projects") as unknown as {
@@ -150,6 +151,11 @@ export async function createOrGetProject(url: string, domain: string): Promise<{
     throw new Error(`Database error (create project): ${res.error.message}`);
   }
   return { project: res.data as ProjectRow, created: true };
+}
+
+export async function deleteProject(id: string) {
+  const res = await db().from("projects").delete().eq("id", id);
+  check(res, "delete project");
 }
 
 export async function updateProject(id: string, patch: Partial<Omit<ProjectRow, "id" | "created_at" | "updated_at">>) {
