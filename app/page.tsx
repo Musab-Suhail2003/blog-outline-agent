@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/components/api";
-import { AgentLogInline, AgentLogSidebar, LOG_PANEL_CLOSED, LOG_PANEL_OPEN, PhaseProgress, Spinner } from "@/components/AgentLog";
 import { BusinessCard } from "@/components/BusinessCard";
 import { OutlineCard, type Mark } from "@/components/OutlineCard";
 import { RecentList, UrlForm } from "@/components/UrlForm";
 import { useProjectRun } from "@/components/useProjectRun";
 import type { OutlineRowT, Recent } from "@/components/types";
+import { AgentLogInline, AgentLogSidebar, LOG_PANEL_CLOSED, LOG_PANEL_OPEN, PhaseProgress, Spinner, type SectionKey } from "@/components/AgentLog";
 
 const LS_KEY = "boa:lastProject";
 const LOG_OPEN_KEY = "boa:logOpen";
@@ -62,7 +62,12 @@ export default function Home() {
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [tab, setTab] = useState<"all" | "saved">("all");
-  const [logOpen, setLogOpen] = useState(true);
+  const [sections, setSections] = useState<Record<SectionKey, boolean>>({ log: true, history: true });
+
+  function toggleSection(key: SectionKey, forceOpen?: boolean) {
+    setSections((s) => ({ ...s, [key]: forceOpen ?? !s[key] }));
+  }
+  const [logOpen, setLogOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -280,7 +285,7 @@ export default function Home() {
                     title="Delete this website and all its outlines"
                     className="rounded-lg border border-danger/40 px-3 py-2 text-sm font-medium text-danger hover:bg-danger/10 disabled:opacity-50"
                   >
-                    {deleting ? "Deleting…" : "Delete website"}
+                    {deleting ? "Deleting…" : "Delete Article"}
                   </button>
                 </div>
               </div>
@@ -371,7 +376,17 @@ export default function Home() {
               />
             )}
 
-            <AgentLogSidebar state={state} running={running} open={logOpen} onToggle={toggleLog} />
+            <AgentLogSidebar
+              state={state}
+              running={running}
+              open={logOpen}
+              onToggle={toggleLog}
+              recent={recent}
+              activeId={projectId}
+              onOpen={(id) => openProject(id)}
+              sections={sections}
+              onToggleSection={toggleSection}
+            />
           </div>
         )}
       </main>

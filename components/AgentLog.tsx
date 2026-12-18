@@ -2,7 +2,22 @@
 
 import { useEffect, useRef, useState } from "react";
 import { formatUsd } from "@/lib/pricing";
-import { PHASES, phaseIndex, type LogT, type State } from "./types";
+import { PHASES, phaseIndex, type LogT, type Recent, type State } from "./types";
+import { HistoryList } from "./UrlForm";
+
+export type SectionKey = "log" | "history";
+
+type SidebarProps = {
+  state: State | null;          // null on the start screen (no website open yet)
+  running: boolean;
+  open: boolean;                // whole panel open, or collapsed to the icon bar
+  onToggle: () => void;
+  recent: Recent[];             // the history list
+  activeId: string | null;      // highlights the open website in History
+  onOpen: (id: string) => void;
+  sections: Record<SectionKey, boolean>;                         // { log: true, history: false }
+  onToggleSection: (key: SectionKey, forceOpen?: boolean) => void;
+};
 
 const PHASE_TAG: Record<string, string> = {
   start: "Start",
@@ -56,9 +71,9 @@ export function Spinner({ small }: { small?: boolean }) {
 }
 
 /** Desktop: a panel fixed to the right edge of the screen that collapses to a slim rail. */
-export function AgentLogSidebar({ state, running, open, onToggle }: { state: State; running: boolean; open: boolean; onToggle: () => void }) {
-  const steps = state.logs.length;
-  const hasError = state.logs.at(-1)?.phase === "error";
+export function AgentLogSidebar({state, running, open, onToggle, recent, activeId, onOpen, sections, onToggleSection}: SidebarProps) {
+  const steps = state?.logs.length ?? 0;
+  const hasError = state?.logs.at(-1)?.phase === "error";
 
   if (!open) {
     return (
@@ -74,7 +89,7 @@ export function AgentLogSidebar({ state, running, open, onToggle }: { state: Sta
           title="Show agent log"
         >
           <span aria-hidden className="text-lg leading-none">‹</span>
-          {running ? <Spinner small /> : <span className={`h-2 w-2 rounded-full ${hasError ? "bg-danger" : state.project.status === "ready" ? "bg-ok" : "bg-line"}`} />}
+          {running ? <Spinner small /> : <span className={`h-2 w-2 rounded-full ${hasError ? "bg-danger" : state?.project.status === "ready" ? "bg-ok" : "bg-line"}`} />}
           <span className="rounded-full bg-line/70 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-ink">{steps}</span>
           <span className="text-xs font-semibold uppercase tracking-widest [writing-mode:vertical-rl]">Agent log</span>
         </button>
@@ -83,24 +98,29 @@ export function AgentLogSidebar({ state, running, open, onToggle }: { state: Sta
   }
 
   return (
-    <aside
-      className="fixed inset-y-0 right-0 z-30 hidden flex-col border-l border-line bg-card lg:flex"
-      style={{ width: LOG_PANEL_OPEN }}
-      aria-label="Agent log"
-    >
-      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-        <span className="flex items-center gap-2 font-semibold text-ink">
-          Agent log
-          {running && <Spinner small />}
-          <span className="text-sm font-normal text-muted">{steps} steps</span>
-        </span>
-        <button onClick={onToggle} className="rounded-md px-2 py-1 text-sm text-muted hover:bg-line/40 hover:text-ink" aria-expanded title="Collapse">
-          Hide ›
-        </button>
-      </div>
-      <LogList logs={state.logs} className="min-h-0 flex-1" />
-      <LogFooter state={state} running={running} />
-    </aside>
+  <aside className="fixed inset-y-0 right-0 z-30 hidden flex-col border-l border-line bg-card lg:flex" style={{ width: LOG_PANEL_OPEN }}>
+    <div className="flex h-10 shrink-0 items-center justify-between px-3 text-xs font-semibold uppercase tracking-wider text-muted">
+      Panel
+      <button onClick={onToggle} className="rounded px-1.5 hover:bg-line/40 hover:text-ink">›</button>
+    </div>
+
+    <SidebarSection title="Agent log" open={sections.log} onToggle={() => onToggleSection("log")}
+      badge={running ? <Spinner small /> : <span className="font-normal normal-case">{state?.logs.length ?? 0}</span>}>
+      {state ? (
+        <>
+          <LogList logs={state.logs} className="min-h-0 flex-1" />
+          <LogFooter state={state} running={running} />
+        </>
+      ) : (
+        <p className="px-4 py-3 text-sm text-muted">Open a website to see the agent&apos;s steps.</p>
+      )}
+    </SidebarSection>
+
+    <SidebarSection title="History" open={sections.history} onToggle={() => onToggleSection("history")}
+      badge={<span className="font-normal normal-case">{recent.length}</span>}>
+      <HistoryList items={recent} onOpen={onOpen} activeId={activeId} />
+    </SidebarSection>
+  </aside>
   );
 }
 
@@ -177,5 +197,22 @@ function LogLine({ n, log }: { n: number; log: LogT }) {
         <span className="break-words">{log.message}</span>
       </span>
     </li>
+  );
+}
+
+
+export function SidebarSection({ title, open, onToggle, badge, children }: {
+  title: string; open: boolean; onToggle: () => void; badge?: React.ReactNode; children: React.ReactNode;
+}) {
+  return (
+    <section className={`flex min-h-0 flex-col border-b border-line ${open ? "flex-1" : "flex-none"}`}>
+      <button onClick={onToggle} aria-expanded={open}
+        className="flex h-9 shrink-0 items-center gap-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted hover:text-ink">
+        <span className={`transition-transform ${open ? "rotate-90" : ""}`}>›</span>
+        {title}
+        {badge}
+      </button>
+      {open && <div className="flex min-h-0 flex-1 flex-col">{children}</div>}
+    </section>
   );
 }

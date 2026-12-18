@@ -84,3 +84,20 @@ export function RecentList({ items, onOpen, activeId }: { items: Recent[]; onOpe
     </div>
   );
 }
+
+export function HistoryList({ items, onOpen, activeId }: { items: Recent[]; onOpen: (id: string) => void; activeId: string | null }) {
+  if (!items.length) return <p className="px-4 py-3 text-sm text-muted">No websites yet.</p>;
+  return (
+    <ul className="min-h-0 flex-1 overflow-y-auto py-1">
+      {items.map((p) => (
+        <li key={p.id}>
+          <button onClick={() => onOpen(p.id)}
+            className={`flex w-full flex-col px-4 py-1.5 text-left hover:bg-line/40 ${p.id === activeId ?"bg-accent/10" : ""}`}>
+            <span className="truncate text-sm font-medium text-ink">{p.businessName || p.domain}</span>
+            <span className="truncate text-xs text-muted">{p.domain} · {STATUS_LABEL[p.status] ?? p.status}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
