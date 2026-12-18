@@ -9,7 +9,23 @@ import type { OutlineRowT } from "./types";
 
 const EXAMPLES = ["More beginner-friendly", "Focus on Pakistani customers", "Shorter", "More practical examples"];
 
-export function OutlineCard({ row, onChange, onLogChange }: { row: OutlineRowT; onChange: (r: OutlineRowT) => void; onLogChange: () => void }) {
+export type Mark = "approve" | "reject";
+
+export function OutlineCard({
+  row,
+  onChange,
+  onLogChange,
+  mark,
+  onMark,
+  canMark,
+}: {
+  row: OutlineRowT;
+  onChange: (r: OutlineRowT) => void;
+  onLogChange: () => void;
+  mark: Mark | null;
+  onMark: (m: Mark | null) => void;
+  canMark: boolean;
+}) {
   const [expanded, setExpanded] = useState(false);
   const [disapproving, setDisapproving] = useState(false);
   const [instructions, setInstructions] = useState("");
@@ -65,17 +81,38 @@ export function OutlineCard({ row, onChange, onLogChange }: { row: OutlineRowT; 
     }
   }
 
+  const ring = approved
+    ? "border-ok/50 ring-1 ring-ok/20"
+    : mark === "approve"
+      ? "border-ok ring-2 ring-ok/30"
+      : mark === "reject"
+        ? "border-danger/60 ring-2 ring-danger/20"
+        : "border-line";
+
   return (
     <article
-      className={`relative flex flex-col rounded-xl border bg-card p-4 shadow-sm transition ${
-        approved ? "border-ok/50 ring-1 ring-ok/20" : "border-line"
-      } ${rewriting ? "opacity-70" : ""}`}
+      className={`relative flex flex-col rounded-xl border bg-card p-4 shadow-sm transition ${ring} ${rewriting ? "opacity-70" : ""}`}
       aria-busy={rewriting}
     >
       <div className="flex items-start justify-between gap-3">
-        <h3 className="font-semibold leading-snug text-ink">{o.title}</h3>
-        {approved && (
+        <h3 className={`font-semibold leading-snug ${mark === "reject" ? "text-muted line-through decoration-danger/60" : "text-ink"}`}>{o.title}</h3>
+        {approved ? (
           <span className="shrink-0 rounded-full bg-ok/15 px-2 py-0.5 text-xs font-semibold text-ok">Saved</span>
+        ) : (
+          <div className="-mr-1 -mt-1 flex shrink-0 gap-1" role="group" aria-label="Select or reject this outline">
+            <MarkButton
+              kind="approve"
+              active={mark === "approve"}
+              disabled={!canMark || rewriting}
+              onClick={() => onMark(mark === "approve" ? null : "approve")}
+            />
+            <MarkButton
+              kind="reject"
+              active={mark === "reject"}
+              disabled={!canMark || rewriting}
+              onClick={() => onMark(mark === "reject" ? null : "reject")}
+            />
+          </div>
         )}
       </div>
 
@@ -164,25 +201,17 @@ export function OutlineCard({ row, onChange, onLogChange }: { row: OutlineRowT; 
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
           {approved ? (
             <button onClick={() => setApproved(false)} disabled={!!busy} className="text-sm text-muted underline-offset-2 hover:text-ink hover:underline">
-              Undo
+              {busy === "approve" ? "Undoing…" : "Undo"}
             </button>
           ) : (
-            <>
-              <button
-                onClick={() => setApproved(true)}
-                disabled={!!busy}
-                className="rounded-lg bg-ok px-3.5 py-2 text-sm font-medium text-paper hover:opacity-90 disabled:opacity-50"
-              >
-                {busy === "approve" ? "Saving…" : "Approve"}
-              </button>
-              <button
-                onClick={() => setDisapproving(true)}
-                disabled={!!busy}
-                className="rounded-lg border border-line px-3.5 py-2 text-sm font-medium text-ink hover:border-ink/40 disabled:opacity-50"
-              >
-                Disapprove
-              </button>
-            </>
+            <button
+              onClick={() => setDisapproving(true)}
+              disabled={!!busy}
+              title="Disapprove and tell the agent what to change; only this outline is rewritten"
+              className="rounded-lg border border-line px-3.5 py-2 text-sm font-medium text-ink hover:border-ink/40 disabled:opacity-50"
+            >
+              Request changes
+            </button>
           )}
           <button onClick={copy} className="ml-auto text-sm text-muted hover:text-ink">
             {copied ? "Copied ✓" : "Copy as Markdown"}
@@ -190,6 +219,26 @@ export function OutlineCard({ row, onChange, onLogChange }: { row: OutlineRowT; 
         </div>
       )}
     </article>
+  );
+}
+
+function MarkButton({ kind, active, disabled, onClick }: { kind: Mark; active: boolean; disabled: boolean; onClick: () => void }) {
+  const approve = kind === "approve";
+  const label = approve ? (active ? "Selected — click to unselect" : "Select (keep)") : active ? "Rejected — click to undo" : "Reject (discard)";
+  const activeCls = approve ? "border-ok bg-ok text-paper" : "border-danger bg-danger text-paper";
+  const idleCls = approve ? "border-line text-muted hover:border-ok hover:text-ok" : "border-line text-muted hover:border-danger hover:text-danger";
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={active}
+      aria-label={label}
+      title={label}
+      className={`grid h-8 w-8 place-items-center rounded-full border text-base font-bold leading-none transition disabled:cursor-not-allowed disabled:opacity-40 ${active ? activeCls : idleCls}`}
+    >
+      {approve ? "✓" : "✕"}
+    </button>
   );
 }
 

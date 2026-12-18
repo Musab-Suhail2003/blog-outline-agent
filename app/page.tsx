@@ -4,12 +4,32 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/components/api";
 import { AgentLog, PhaseProgress, Spinner } from "@/components/AgentLog";
 import { BusinessCard } from "@/components/BusinessCard";
-import { OutlineCard } from "@/components/OutlineCard";
+import { OutlineCard, type Mark } from "@/components/OutlineCard";
 import { RecentList, UrlForm } from "@/components/UrlForm";
 import { useProjectRun } from "@/components/useProjectRun";
 import type { OutlineRowT, Recent } from "@/components/types";
 
 const LS_KEY = "boa:lastProject";
+const selKey = (projectId: string) => `boa:selection:${projectId}`;
+
+type Marks = Record<string, Mark>;
+
+function loadMarks(projectId: string): Marks {
+  try {
+    return JSON.parse(localStorage.getItem(selKey(projectId)) || "{}") as Marks;
+  } catch {
+    return {};
+  }
+}
+
+function storeMarks(projectId: string, marks: Marks) {
+  try {
+    if (Object.keys(marks).length) localStorage.setItem(selKey(projectId), JSON.stringify(marks));
+    else localStorage.removeItem(selKey(projectId));
+  } catch {
+    /* unsaved marks are a convenience; ignore storage errors */
+  }
+}
 
 function readLastProject(): string | null {
   try {
@@ -43,6 +63,43 @@ export default function Home() {
   const [tab, setTab] = useState<"all" | "saved">("all");
   const [autoRunFor, setAutoRunFor] = useState<string | null>(null);
   const { state, running, runError, loadError, run, refresh, patchOutline } = useProjectRun(projectId);
+  // ✓/✗ marks are a local draft until "Save selection"; kept per project so a reload doesn't lose them.
+  const [marksState, setMarksState] = useState<{ projectId: string | null; marks: Marks }>({ projectId: null, marks: {} });
+  const [savingSelection, setSavingSelection] = useState(false);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
+  if (projectId && marksState.projectId !== projectId && typeof window !== "undefined") {
+    setMarksState({ projectId, marks: loadMarks(projectId) });
+  }
+  const outlineIds = new Set((state?.outlines ?? []).filter((o) => o.status !== "approved").map((o) => o.id));
+  const marks: Marks = Object.fromEntries(Object.entries(marksState.projectId === projectId ? marksState.marks : {}).filter(([id]) => outlineIds.has(id)));
+
+  function setMark(outlineId: string, mark: Mark | null) {
+    if (!projectId) return;
+    const next = { ...marks };
+    if (mark) next[outlineId] = mark;
+    else delete next[outlineId];
+    setMarksState({ projectId, marks: next });
+    storeMarks(projectId, next);
+  }
+
+  async function saveSelection() {
+    if (!projectId) return;
+    const approve = Object.keys(marks).filter((id) => marks[id] === "approve");
+    const reject = Object.keys(marks).filter((id) => marks[id] === "reject");
+    if (reject.length && !window.confirm(`Save ${approve.length} and permanently delete ${reject.length} rejected outline${reject.length === 1 ? "" : "s"}?`)) return;
+    setSavingSelection(true);
+    setSelectionError(null);
+    try {
+      await api(`/api/projects/${projectId}/selection`, { approve, reject });
+      setMarksState({ projectId, marks: {} });
+      storeMarks(projectId, {});
+      await refresh();
+    } catch (e) {
+      setSelectionError((e as Error).message);
+    } finally {
+      setSavingSelection(false);
+    }
+  }
 
   const loadRecent = useCallback(async () => {
     try {
@@ -185,7 +242,7 @@ export default function Home() {
                     Saved outlines ({savedCount})
                   </TabButton>
                 </div>
-                {project.status === "ready" && outlines.length > savedCount && (
+                {project.status === "ready" && (outlines.length > savedCount || outlines.length < 9) && (
                   <button onClick={regenerate} className="text-sm text-muted underline-offset-2 hover:text-ink hover:underline">
                     Regenerate unapproved
                   </button>
@@ -208,15 +265,41 @@ export default function Home() {
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {g.items.map((it) =>
                     it.row ? (
-                      <OutlineCard key={it.row.id} row={it.row} onChange={patchOutline} onLogChange={() => void refresh()} />
+                      <OutlineCard
+                        key={it.row.id}
+                        row={it.row}
+                        onChange={patchOutline}
+                        onLogChange={() => void refresh()}
+                        mark={marks[it.row.id] ?? null}
+                        onMark={(m) => setMark(it.row!.id, m)}
+                        canMark={project.status === "ready" && !savingSelection}
+                      />
                     ) : (
-                      <PlaceholderCard key={`p-${it.index}`} title={it.title} writing={running && project.status === "outlining"} />
+                      <PlaceholderCard
+                        key={`p-${it.index}`}
+                        title={it.title}
+                        writing={running && project.status === "outlining"}
+                        discarded={project.status === "ready"}
+                      />
                     ),
                   )}
                 </div>
               </section>
             ))}
           </div>
+
+          {project.status === "ready" && outlines.some((o) => o.status !== "approved") && (
+            <SelectionBar
+              marks={marks}
+              saving={savingSelection}
+              error={selectionError}
+              onSave={saveSelection}
+              onClear={() => {
+                setMarksState({ projectId, marks: {} });
+                if (projectId) storeMarks(projectId, {});
+              }}
+            />
+          )}
 
           <aside className="order-1 lg:order-2">
             <div className="lg:sticky lg:top-6">
@@ -242,11 +325,70 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   );
 }
 
-function PlaceholderCard({ title, writing }: { title: string; writing: boolean }) {
+function PlaceholderCard({ title, writing, discarded }: { title: string; writing: boolean; discarded: boolean }) {
   return (
     <div className="flex min-h-36 flex-col justify-between rounded-xl border border-dashed border-line bg-card/60 p-4">
-      <h3 className="font-semibold leading-snug text-ink/70">{title}</h3>
-      <p className="mt-3 flex items-center gap-2 text-sm text-muted">{writing ? <><Spinner small /> Writing outline…</> : "Not written yet"}</p>
+      <h3 className={`font-semibold leading-snug ${discarded ? "text-muted line-through" : "text-ink/70"}`}>{title}</h3>
+      <p className="mt-3 flex items-center gap-2 text-sm text-muted">
+        {writing ? (
+          <>
+            <Spinner small /> Writing outline…
+          </>
+        ) : discarded ? (
+          "Discarded. Use “Regenerate unapproved” to write a new one."
+        ) : (
+          "Not written yet"
+        )}
+      </p>
+    </div>
+  );
+}
+
+function SelectionBar({
+  marks,
+  saving,
+  error,
+  onSave,
+  onClear,
+}: {
+  marks: Marks;
+  saving: boolean;
+  error: string | null;
+  onSave: () => void;
+  onClear: () => void;
+}) {
+  const approve = Object.values(marks).filter((m) => m === "approve").length;
+  const reject = Object.values(marks).filter((m) => m === "reject").length;
+  const any = approve + reject > 0;
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center px-4 pb-4">
+      <div className="pointer-events-auto flex w-full max-w-2xl flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-card px-4 py-3 shadow-lg">
+        <p className="min-w-0 flex-1 text-sm text-ink">
+          {any ? (
+            <>
+              <span className="font-semibold text-ok">{approve} selected</span>
+              <span className="text-muted"> · </span>
+              <span className="font-semibold text-danger">{reject} rejected</span>
+              <span className="block text-xs text-muted">Selected outlines are saved; rejected ones are deleted. Unmarked stay pending.</span>
+            </>
+          ) : (
+            <span className="text-muted">Use ✓ or ✕ on each card to keep or discard it, then save your selection.</span>
+          )}
+          {error && <span className="block text-xs text-danger">{error}</span>}
+        </p>
+        {any && (
+          <button onClick={onClear} disabled={saving} className="text-sm text-muted hover:text-ink">
+            Clear
+          </button>
+        )}
+        <button
+          onClick={onSave}
+          disabled={!any || saving}
+          className="rounded-lg bg-ink px-4 py-2 text-sm font-medium text-paper hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {saving ? "Saving…" : "Save selection"}
+        </button>
+      </div>
     </div>
   );
 }

@@ -9,7 +9,10 @@ Paste a business website URL. An AI agent:
 5. **Reviews its own outlines** against a 6-point rubric and rewrites the weak ones.
 6. Shows a **live, plain-English agent log** of every step and why it was taken, with token usage and estimated cost.
 
-You then **Approve** outlines (saved permanently, no login) or **Disapprove** one with instructions. Only that one outline is rewritten.
+You then review the outlines:
+
+- **✓ / ✕ on each card** marks it to keep or discard. **Save selection** stores the ticked outlines permanently (no login) and deletes the rejected ones. Unmarked outlines stay pending, and unsaved marks survive a reload.
+- **Request changes** (disapprove with instructions) rewrites **only that one outline**, which then comes back for review.
 
 - **Live app:** _add Vercel URL here_
 - **Client note:** [NOTE.md](NOTE.md)
@@ -67,8 +70,9 @@ The log says when a fallback model wrote something.
 | `POST /api/projects/:id/outline` `{articleIndex}` | Write one outline (idempotent). |
 | `POST /api/projects/:id/review` | Score all outlines, then rewrite one weak outline per call. |
 | `POST /api/projects/:id/regenerate` | Keep approved outlines and rewrite the rest. |
-| `POST /api/outlines/:id/approve` `{approved?}` | Save, or undo back to pending. |
-| `POST /api/outlines/:id/disapprove` `{instructions}` | Rewrite only this outline. |
+| `POST /api/projects/:id/selection` `{approve[], reject[]}` | Commit ✓/✕ marks: approve the ticked outlines and delete the rejected ones. Approved outlines are never deleted. |
+| `POST /api/outlines/:id/approve` `{approved?}` | Approve one outline, or undo back to pending. |
+| `POST /api/outlines/:id/disapprove` `{instructions}` | Request changes: rewrite only this outline. |
 
 Every step checks what's already in the DB, so calling it twice doesn't duplicate work.
 
@@ -94,7 +98,7 @@ cp .env.example .env      # fill in the keys
 3. `npm run dev`, then open http://localhost:3000.
 
 ```bash
-npm test          # unit tests: URL normalization, SSRF guard, zod schemas, "revise updates one row"
+npm test          # unit tests: URL normalization, SSRF guard, zod schemas, "revise updates one row", selection
 npm run lint
 npm run typecheck
 ```

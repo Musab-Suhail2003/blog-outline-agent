@@ -268,6 +268,33 @@ export async function saveOutlineVersion(o: OutlineRow, instructions: string | n
   check(res, "save version");
 }
 
+/** Approve several outlines of one project at once (skips any mid-rewrite). Returns the updated rows. */
+export async function approveOutlines(projectId: string, ids: string[]): Promise<OutlineRow[]> {
+  if (!ids.length) return [];
+  const res = await db()
+    .from("outlines")
+    .update({ status: "approved", approved_at: new Date().toISOString() })
+    .eq("project_id", projectId)
+    .in("id", ids)
+    .neq("status", "rewriting")
+    .select("*");
+  return check(res, "approve outlines") as OutlineRow[];
+}
+
+/** Permanently delete rejected outlines of one project (their version history cascades). Never deletes approved ones. */
+export async function deleteOutlines(projectId: string, ids: string[]): Promise<OutlineRow[]> {
+  if (!ids.length) return [];
+  const res = await db()
+    .from("outlines")
+    .delete()
+    .eq("project_id", projectId)
+    .in("id", ids)
+    .neq("status", "approved")
+    .neq("status", "rewriting")
+    .select("*");
+  return check(res, "delete outlines") as OutlineRow[];
+}
+
 export async function deleteUnapprovedOutlines(projectId: string) {
   const res = await db().from("outlines").delete().eq("project_id", projectId).neq("status", "approved");
   check(res, "delete outlines");
