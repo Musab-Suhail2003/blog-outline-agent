@@ -1,4 +1,5 @@
--- Blog Outline Agent schema. Run this once in the Supabase SQL editor.
+-- Initial schema for Blog Outline Agent. Applied by .github/workflows/supabase-migrations.yml
+-- (or paste into the Supabase SQL editor). Safe to re-run: every statement is idempotent.
 -- All access happens server-side with the service role key. RLS is enabled with
 -- no policies, so the anon/publishable key can read or write nothing.
 

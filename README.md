@@ -88,7 +88,9 @@ cp .env.example .env      # fill in the keys
 ```
 
 1. **Gemini key:** https://aistudio.google.com/apikey (the free tier works).
-2. **Supabase:** create a project, open the **SQL Editor** and run [`supabase/schema.sql`](supabase/schema.sql). Copy the project URL and the **secret** (service role) key into `.env`.
+2. **Supabase:** create a project and copy the project URL and the **secret** (service role) key into `.env`. Create the tables either way:
+   - **Automatically (recommended):** add the repository secrets listed under [Database migrations](#database-migrations). The GitHub Action applies everything in `supabase/migrations/`.
+   - **By hand:** paste [`supabase/migrations/20261218090000_init.sql`](supabase/migrations/20261218090000_init.sql) into the Supabase **SQL Editor** and run it (it's safe to re-run).
 3. `npm run dev`, then open http://localhost:3000.
 
 ```bash
@@ -96,6 +98,22 @@ npm test          # unit tests: URL normalization, SSRF guard, zod schemas, "rev
 npm run lint
 npm run typecheck
 ```
+
+## Database migrations
+
+Schema changes live in `supabase/migrations/` as timestamped SQL files. [`.github/workflows/supabase-migrations.yml`](.github/workflows/supabase-migrations.yml) runs `supabase db push` on every push to `main` that touches that folder, and it can also be run from the Actions tab. Supabase records which migrations have run, so each file is applied once.
+
+Repository secrets (**Settings → Secrets and variables → Actions**):
+
+| Secret | Where to find it |
+|---|---|
+| `SUPABASE_ACCESS_TOKEN` | supabase.com → Account → **Access Tokens** → generate one |
+| `SUPABASE_DB_PASSWORD` | the database password set when creating the project (**Project Settings → Database** to reset it) |
+| `SUPABASE_PROJECT_ID` | the project ref: the `xxxx` in `https://xxxx.supabase.co` |
+
+To change the schema, add a new file such as `supabase/migrations/20270105120000_add_column.sql` and push. Never edit a migration that has already run.
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs lint, typecheck and the unit tests on every push and pull request.
 
 ## Deploy (Vercel)
 
@@ -118,7 +136,8 @@ lib/agent/                 explore, research, plan, outline, review, revise
 lib/prompts/               one file per prompt
 lib/db.ts                  Supabase queries
 lib/pricing.ts             price table for cost estimates
-supabase/schema.sql
+supabase/migrations/       SQL migrations (applied by GitHub Actions)
+.github/workflows/         Supabase migrations + CI
 tests/                     Vitest
 ```
 
