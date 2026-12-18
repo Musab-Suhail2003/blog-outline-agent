@@ -14,8 +14,8 @@ You then review the outlines:
 - **✓ / ✕ on each card** marks it to keep or discard. **Save selection** stores the ticked outlines permanently (no login) and deletes the rejected ones. Unmarked outlines stay pending, and unsaved marks survive a reload.
 - **Request changes** (disapprove with instructions) rewrites **only that one outline**, which then comes back for review.
 
-- **Live app:** _add Vercel URL here_
-- **Client note:** [NOTE.md](NOTE.md)
+- **Live app:** https://blog-outline-agent.vercel.app
+- **Client note:** [NOTE.pdf](NOTE.pdf)
 
 ## Stack
 
@@ -24,23 +24,21 @@ It's hosted on Vercel.
 
 ## Architecture
 
-A full run makes about 25 AI calls, and on the Gemini free tier a single call can take over a minute. So **the browser orchestrates the run as a series of short API calls**. Each call does one bounded step, saves its result and log lines to the database, and returns. Reloading the page resumes from the last finished step, and two open tabs can't run the same step twice (a short DB lease handles that).
+**What the agent does**, one step at a time:
 
 ```mermaid
 flowchart LR
-  U[Browser<br/>page.tsx + useProjectRun] -->|POST /api/projects| C[Create / reuse project<br/>by domain]
-  U -->|loop: one step per call| S{project.status}
-  S -->|exploring| E[explore<br/>fetch 1 page + AI picks next]
-  S -->|researching| R[research<br/>1 topic per call → synthesis]
-  S -->|planning| P[plan<br/>3 × 3 titles]
-  S -->|outlining| O[outline ×9<br/>3 in parallel]
-  S -->|reviewing| V[review<br/>score all → rewrite weak, 1 per call]
-  U -->|approve / disapprove| A[outlines/:id<br/>updates ONE row]
-  E & R & P & O & V & A --> DB[(Supabase<br/>projects · outlines ·<br/>outline_versions · agent_logs)]
-  E -->|safe fetch + SSRF guard| W[(Client website)]
-  R -->|verify| X[(Competitor sites & blogs)]
-  E & R & P & O & V & A --> G[[Gemini API]]
-  U -->|GET /api/projects/:id every 3.5 s| DB
+  A[Paste URL] --> B[Explore site] --> C[Research competitors] --> D[Plan 3 × 3 titles] --> E[Write 9 outlines] --> F[Self-review] --> G[You review]
+```
+
+**How it runs.** A full run makes about 25 AI calls, and on the Gemini free tier one call can take over a minute. So the browser drives the run as a series of short API calls, one step per call. Each step saves its result to the database before returning, so reloading the page picks up where it left off.
+
+```mermaid
+flowchart LR
+  Browser -->|one step per request| API[Next.js API on Vercel]
+  API --> Gemini[Gemini API]
+  API --> DB[(Supabase)]
+  API --> Web[Client and competitor websites]
 ```
 
 ### Models (configurable through env)
@@ -148,7 +146,7 @@ tests/                     Vitest
 
 ## Decisions and assumptions
 
-These are defaults until the client confirms (see NOTE.md):
+These are defaults until the client confirms:
 
 - Saved outlines are **shared**, grouped by website, with no login. Entering the same website again reopens its project.
 - A second visit keeps approved outlines. **Regenerate unapproved** rewrites the rest.
